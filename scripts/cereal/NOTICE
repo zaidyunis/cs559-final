@@ -1,0 +1,19 @@
+Cap'n Proto schemas vendored so rlog inspection does not need an openpilot checkout.
+
+log.capnp, deprecated.capnp, custom.capnp
+  Source: https://github.com/commaai/openpilot (openpilot/cereal/)
+  Blob SHAs on master as fetched 2026-12-02:
+    log.capnp         93e309ef3102060571b27398f08bb8a4c93d751b
+    deprecated.capnp  b119e7091f3c0f6df8d2e8ee30cb910c2a2d65ed
+    custom.capnp      42804e0a977f7dfbe9240684046c66517b5ed55a
+  License: MIT
+
+car.capnp
+  Source: https://github.com/commaai/opendbc (opendbc/car/car.capnp)
+  Blob SHA: 66b8eb87692ea1baa836513605b0c1dc0c2d3832
+  License: MIT
+
+include/c++.capnp
+  Cap'n Proto C++ annotation schema, copyright 2013-2014 Sandstorm
+  Development Group, Inc. and contributors. MIT license; the notice is
+  in the file. Copied from the pycapnp 2.0.0 package.

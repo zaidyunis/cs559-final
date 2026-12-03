@@ -1,0 +1,12 @@
+# Downloaded comma5k segments. The full dataset is about 710 GB;
+# this repo only fetches 3-5 segments, and those stay local.
+data/
+
+# Plots and other files written by scripts/inspect_comma5k.py
+output/
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.python-version
