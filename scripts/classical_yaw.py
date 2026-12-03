@@ -63,6 +63,11 @@ yaw_rate_est
 yaw_rate_gt
     Ground-truth yaw rate in rad/s at ``timestamp_s``. Empty below 1 m/s
     horizontal speed.
+speed_est
+    Empty. Metric speed is estimated by ``classical_speed.py``, which
+    writes the same columns. This script leaves the cell blank.
+speed_gt
+    Empty here. Ground-truth speed is the ECEF velocity magnitude.
 
 Setup and run
 -------------

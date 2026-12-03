@@ -1,0 +1,98 @@
+{
+  "method": "ground-plane metric scale from a known camera height; consecutive-frame KLT on the road, essential-matrix yaw removed, flow-weighted median of expansion-aligned tracks",
+  "camera_height_m": 1.22,
+  "camera_height_source": "openpilot selfdrive/locationd/calibrationd.py HEIGHT_INIT = 1.22 m, the comma three / 3X road-camera prior. comma5k does not store a per-segment height. Speed scales linearly with this assumption.",
+  "baseline_frames": 1,
+  "median_window": 5,
+  "ground_truth": "magnitude of localizer ECEF velocity states[:, 7:10]",
+  "segments": [
+    {
+      "segment_id": "0015e2f94f91f4ea43daf124f05fe861",
+      "mae_m_s": 1.7038,
+      "camera_height_m": 1.22,
+      "median_abs_m_s": 0.9105,
+      "mean_speed_est_m_s": 16.1513,
+      "mean_speed_gt_m_s": 16.7575,
+      "frames": 1200,
+      "estimates": 1199,
+      "compared": 1199,
+      "device_type": "tizi",
+      "width": 1928,
+      "height": 1208,
+      "focal_px": 2648.0,
+      "rpy_rad": [
+        0.0,
+        0.040357,
+        -0.013664
+      ],
+      "baseline_frames": 1,
+      "median_ground_tracks": 199
+    },
+    {
+      "segment_id": "001774ef60cf6c43657cd317035fae58",
+      "mae_m_s": 1.1652,
+      "camera_height_m": 1.22,
+      "median_abs_m_s": 0.8436,
+      "mean_speed_est_m_s": 10.3605,
+      "mean_speed_gt_m_s": 10.7637,
+      "frames": 1200,
+      "estimates": 736,
+      "compared": 736,
+      "device_type": "tici",
+      "width": 1928,
+      "height": 1208,
+      "focal_px": 2648.0,
+      "rpy_rad": [
+        0.0,
+        0.047904,
+        -0.010915
+      ],
+      "baseline_frames": 1,
+      "median_ground_tracks": 402
+    },
+    {
+      "segment_id": "001fe1e53f1d0bb6652b01e10fe33513",
+      "mae_m_s": 2.0558,
+      "camera_height_m": 1.22,
+      "median_abs_m_s": 1.6486,
+      "mean_speed_est_m_s": 8.4721,
+      "mean_speed_gt_m_s": 9.5692,
+      "frames": 1200,
+      "estimates": 1197,
+      "compared": 1197,
+      "device_type": "tici",
+      "width": 1928,
+      "height": 1208,
+      "focal_px": 2648.0,
+      "rpy_rad": [
+        0.0,
+        0.071369,
+        0.009147
+      ],
+      "baseline_frames": 1,
+      "median_ground_tracks": 417
+    },
+    {
+      "segment_id": "002c388a95dba92f8a990e0cf5d259ea",
+      "mae_m_s": 3.9757,
+      "camera_height_m": 1.22,
+      "median_abs_m_s": 2.6661,
+      "mean_speed_est_m_s": 29.1366,
+      "mean_speed_gt_m_s": 32.7027,
+      "frames": 1200,
+      "estimates": 1199,
+      "compared": 1199,
+      "device_type": "tizi",
+      "width": 1928,
+      "height": 1208,
+      "focal_px": 2648.0,
+      "rpy_rad": [
+        0.0,
+        0.051122,
+        0.017805
+      ],
+      "baseline_frames": 1,
+      "median_ground_tracks": 97
+    }
+  ]
+}

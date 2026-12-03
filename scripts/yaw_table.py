@@ -1,8 +1,10 @@
-"""One yaw-rate table for the comma5k scripts.
+"""One motion table for the comma5k scripts.
 
-``inspect_comma5k.py`` and ``classical_yaw.py`` both write this file shape.
-A later VGGT script should write it too, so rows can be matched without
-each script inventing its own columns.
+``inspect_comma5k.py``, ``classical_yaw.py``, and ``classical_speed.py``
+all write this file shape. A later VGGT script should write it too, so
+rows can be matched without each script inventing its own columns. A
+column is left empty when that script does not have the value: the yaw
+script does not estimate speed, and the speed script does not estimate yaw.
 
 Columns
 -------
@@ -24,6 +26,12 @@ yaw_rate_gt
     Ground-truth yaw rate in radians per second, the localizer course
     derivative. Empty when the car is slower than 1 m/s horizontally,
     where that derivative is not used.
+speed_est
+    Estimated speed in meters per second. Empty when this row has no
+    speed estimate. This is a magnitude, the same quantity as ``speed_gt``.
+speed_gt
+    Ground-truth speed in meters per second, the magnitude of the ECEF
+    velocity ``states[:, 7:10]``. Empty when this writer did not fill it.
 """
 
 from __future__ import annotations
@@ -38,12 +46,16 @@ COLUMNS = (
     "timestamp_s",
     "yaw_rate_est",
     "yaw_rate_gt",
+    "speed_est",
+    "speed_gt",
 )
 
 _DECIMALS = {
     "timestamp_s": 9,
     "yaw_rate_est": 8,
     "yaw_rate_gt": 8,
+    "speed_est": 4,
+    "speed_gt": 4,
 }
 
 

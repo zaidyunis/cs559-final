@@ -1,6 +1,6 @@
 # cs559-final
 
-Local inspection of a few [commaai/comma5k](https://huggingface.co/datasets/commaai/comma5k) segments. One script plots dataset ground-truth speed and yaw rate. Another estimates scale-free yaw rate from the narrow road camera with KLT, RANSAC, and an essential matrix. Neither trains a model, and neither runs VGGT.
+Local inspection of a few [commaai/comma5k](https://huggingface.co/datasets/commaai/comma5k) segments. One script plots dataset ground-truth speed and yaw rate. Another estimates scale-free yaw rate from the narrow road camera with KLT, RANSAC, and an essential matrix. A third recovers metric speed from the ground plane and a known camera height. None of them trains a model, and none runs VGGT.
 
 ## Setup
 
@@ -54,4 +54,16 @@ python scripts/classical_yaw.py
 
 It uses the same pinned segments. The segment files do not contain a camera matrix. For the 1928×1208 narrow camera the script assumes the openpilot pinhole model: focal length 2648 px and principal point at the image center. The assumption is stated in the script docstring.
 
-Per-frame rows go to `output/tables/<segment_id>_classical_yaw.csv` (`segment_id`, `frame_index`, `timestamp_s`, `yaw_rate_est`, `yaw_rate_gt`). The script prints the mean absolute yaw-rate error for each segment and writes `output/plots/<segment_id>_classical_yaw.png`. A short numeric summary is `results/classical_yaw_summary.json`.
+Per-frame rows go to `output/tables/<segment_id>_classical_yaw.csv`. The shared columns, from `scripts/yaw_table.py`, are `segment_id`, `frame_index`, `timestamp_s`, `yaw_rate_est`, `yaw_rate_gt`, `speed_est`, `speed_gt`. This script leaves the two speed columns empty. It prints the mean absolute yaw-rate error for each segment and writes `output/plots/<segment_id>_classical_yaw.png`. A short numeric summary is `results/classical_yaw_summary.json`.
+
+## Metric speed
+
+`scripts/classical_speed.py` recovers speed in m/s from the ground plane. Yaw rate does not need a scale; speed does. The segment files do not contain a measured camera height, so the script uses the openpilot prior for a comma three / 3X road camera: **1.22 m** (`HEIGHT_INIT` in `openpilot/selfdrive/locationd/calibrationd.py`). The assumption is stated in the script docstring. Speed scales linearly with that height.
+
+Road corners are tracked between consecutive frames and back-projected onto the ground plane. The essential-matrix yaw removes the small rotational part of that motion; the speed is the flow-weighted median of the tracks that move away from the vanishing point. A four-frame baseline, which is what the yaw script uses, shifts the nearby road too far for the tracker and underestimates speed. Run it from the repository root after the same setup:
+
+```bash
+python scripts/classical_speed.py
+```
+
+Same pinned segments. Per-frame rows go to `output/tables/<segment_id>_classical_speed.csv` with `speed_est` and `speed_gt` filled. The script prints the mean absolute speed error for each segment, in m/s, and writes `output/plots/<segment_id>_classical_speed.png` plus `results/plots/` and `results/classical_speed_summary.json`. Video stays in `data/comma5k/` and is gitignored.

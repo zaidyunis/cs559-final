@@ -30,12 +30,14 @@ That downloads 4 segments. Pass ``--count 3`` or ``--count 5`` to stay inside
 the 3-5 segment limit. Files go to ``data/comma5k/`` and plots to
 ``output/plots/``. Both directories are gitignored.
 
-The ground-truth yaw series is also written through ``scripts/yaw_table.py``
+The ground-truth series is also written through ``scripts/yaw_table.py``
 to ``output/tables/<segment_id>_localizer_gt.csv``. Those columns are the
-same ones ``classical_yaw.py`` fills. Here ``frame_index`` and
-``yaw_rate_est`` are empty: the rows are localizer samples, not camera
-frames, and this script does not estimate yaw. ``timestamp_s`` is the
-absolute localizer time and ``yaw_rate_gt`` is the course derivative.
+same ones ``classical_yaw.py`` and ``classical_speed.py`` fill. Here
+``frame_index``, ``yaw_rate_est``, and ``speed_est`` are empty: the rows
+are localizer samples, not camera frames, and this script does not
+estimate yaw or speed. ``timestamp_s`` is the absolute localizer time,
+``yaw_rate_gt`` is the course derivative, and ``speed_gt`` is the velocity
+magnitude.
 """
 
 from __future__ import annotations
@@ -503,13 +505,15 @@ def summarize_and_plot(segment_id: str, tensors: dict[str, np.ndarray] | None, p
 def write_localizer_yaw_csv(segment_id: str, series: dict, table_dir: Path) -> Path:
     """Ground-truth rows only. Camera frame index and the estimate are empty."""
     rows = []
-    for timestamp, yaw_rate in zip(series["t_abs"], series["yaw_rate"]):
+    for timestamp, yaw_rate, speed in zip(series["t_abs"], series["yaw_rate"], series["speed"]):
         rows.append({
             "segment_id": segment_id,
             "frame_index": "",
             "timestamp_s": float(timestamp),
             "yaw_rate_est": "",
             "yaw_rate_gt": float(yaw_rate),
+            "speed_est": "",
+            "speed_gt": float(speed),
         })
     return write_yaw_csv(table_dir / f"{segment_id}_localizer_gt.csv", rows)
 
