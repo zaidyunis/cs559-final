@@ -1,0 +1,6 @@
+huggingface_hub==0.36.0
+safetensors==0.7.0
+numpy==2.2.6
+matplotlib==3.10.3
+zstandard==0.23.0
+pycapnp==2.0.0
