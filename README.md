@@ -1,6 +1,6 @@
 # cs559-final
 
-Local inspection of a few [commaai/comma5k](https://huggingface.co/datasets/commaai/comma5k) segments. One script plots dataset ground-truth speed and yaw rate. Another estimates scale-free yaw rate from the narrow road camera with KLT, RANSAC, and an essential matrix. A third recovers metric speed from the ground plane and a known camera height. None of them trains a model, and none runs VGGT.
+Local inspection of a few [commaai/comma5k](https://huggingface.co/datasets/commaai/comma5k) segments. One script plots dataset ground-truth speed and yaw rate. Another estimates scale-free yaw rate from the narrow road camera with KLT, RANSAC, and an essential matrix. A third recovers metric speed from the ground plane and a known camera height. A Colab notebook runs VGGT zero-shot on the same segments. Nothing here trains or fine-tunes a model.
 
 ## Setup
 
@@ -67,3 +67,19 @@ python scripts/classical_speed.py
 ```
 
 Same pinned segments. Per-frame rows go to `output/tables/<segment_id>_classical_speed.csv` with `speed_est` and `speed_gt` filled. The script prints the mean absolute speed error for each segment, in m/s, and writes `output/plots/<segment_id>_classical_speed.png` plus `results/plots/` and `results/classical_speed_summary.json`. Video stays in `data/comma5k/` and is gitignored.
+
+## VGGT zero-shot
+
+`notebooks/vggt_comma5k.ipynb` runs the published VGGT-1B checkpoint on short windows of the narrow `fcamera.hevc`. There is no training and no fine-tuning. Run it in Google Colab with a GPU. The notebook's first section is the install and the run steps. This repo does not download the VGGT weights.
+
+Yaw rate is the relative rotation about the calibrated down axis, the same sign as `classical_yaw.py` (positive is a right turn). It does not need a metric scale. VGGT's translation and depth are up to one scale per window. Speed uses the same scale recovery as `classical_speed.py`: a ground plane and a camera height of **1.22 m**, the openpilot `HEIGHT_INIT` prior for a comma three / 3X road camera. comma5k does not store a measured height. Speed scales linearly with that assumption. The note is in the notebook and in `scripts/vggt_ego.py`.
+
+From the repository root, after the notebook's install, on a CUDA machine:
+
+```bash
+python scripts/vggt_ego.py
+```
+
+`python scripts/vggt_ego.py --check` tests the yaw sign and the ground-plane scale on a synthetic road. It does not load VGGT.
+
+Per-frame rows go to `output/tables/<segment_id>_vggt.csv`. The columns are the shared ones in `scripts/yaw_table.py`: `segment_id`, `frame_index`, `timestamp_s`, `yaw_rate_est`, `yaw_rate_gt`, `speed_est`, `speed_gt`. Both estimate columns are filled. Classical yaw and classical speed stay in their own files, so the file name is how the methods are told apart. The script prints mean absolute yaw error in deg/s and mean absolute speed error in m/s, beside the classical numbers already in `results/`. Those classical spans are about 0.30 to 4.22 deg/s and 1.17 to 3.98 m/s. The VGGT numbers are whatever the Colab run prints.

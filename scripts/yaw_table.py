@@ -1,10 +1,11 @@
 """One motion table for the comma5k scripts.
 
-``inspect_comma5k.py``, ``classical_yaw.py``, and ``classical_speed.py``
-all write this file shape. A later VGGT script should write it too, so
-rows can be matched without each script inventing its own columns. A
-column is left empty when that script does not have the value: the yaw
-script does not estimate speed, and the speed script does not estimate yaw.
+``inspect_comma5k.py``, ``classical_yaw.py``, ``classical_speed.py``, and
+``vggt_ego.py`` all write this file shape. The VGGT file is
+``<segment_id>_vggt.csv`` and fills both estimate columns. The yaw script
+leaves speed empty, and the speed script leaves yaw empty. The file name
+is the method, so these seven columns stay the whole format. A column is
+left empty when that script does not have the value.
 
 Columns
 -------
