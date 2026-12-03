@@ -2,7 +2,8 @@
 # this repo only fetches 3-5 segments, and those stay local.
 data/
 
-# Plots and other files written by scripts/inspect_comma5k.py
+# Plots, per-frame CSVs, and other generated files. Small summaries
+# under results/ are committed on purpose. Video stays in data/.
 output/
 
 __pycache__/

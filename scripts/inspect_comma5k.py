@@ -29,6 +29,13 @@ Run, from the repository root
 That downloads 4 segments. Pass ``--count 3`` or ``--count 5`` to stay inside
 the 3-5 segment limit. Files go to ``data/comma5k/`` and plots to
 ``output/plots/``. Both directories are gitignored.
+
+The ground-truth yaw series is also written through ``scripts/yaw_table.py``
+to ``output/tables/<segment_id>_localizer_gt.csv``. Those columns are the
+same ones ``classical_yaw.py`` fills. Here ``frame_index`` and
+``yaw_rate_est`` are empty: the rows are localizer samples, not camera
+frames, and this script does not estimate yaw. ``timestamp_s`` is the
+absolute localizer time and ``yaw_rate_gt`` is the course derivative.
 """
 
 from __future__ import annotations
@@ -43,6 +50,8 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+
+from yaw_table import write_yaw_csv
 
 REPO_ID = "commaai/comma5k"
 # Lexical prefix of data/ on commaai/comma5k. Only these ids are ever fetched.
@@ -443,6 +452,7 @@ def ground_truth_series(tensors: dict[str, np.ndarray]) -> dict[str, np.ndarray 
     yaw_rate_moving = yaw_rate[moving]
     return {
         "t": times - times[0],
+        "t_abs": times,
         "speed": speed,
         "yaw_rate": np.where(moving, yaw_rate, np.nan),
         "mean_speed": float(np.mean(speed)),
@@ -478,6 +488,8 @@ def summarize_and_plot(segment_id: str, tensors: dict[str, np.ndarray] | None, p
     else:
         print(f"  yaw rate: no samples at or above {MIN_HORIZONTAL_SPEED_MPS:.1f} m/s")
     print("  yaw rate = d/dt of course atan2(v_east, v_north); ECEF velocity rotated into the local ENU frame using states[:, :3]")
+    table_path = write_localizer_yaw_csv(segment_id, series, plot_dir.parent / "tables")
+    print(f"  yaw table: {table_path}")
 
     try:
         plot_path = plot_series(segment_id, series, plot_dir)
@@ -486,6 +498,20 @@ def summarize_and_plot(segment_id: str, tensors: dict[str, np.ndarray] | None, p
         print("  Install matplotlib to plot: pip install matplotlib==3.10.3")
         return
     print(f"  plot: {plot_path}")
+
+
+def write_localizer_yaw_csv(segment_id: str, series: dict, table_dir: Path) -> Path:
+    """Ground-truth rows only. Camera frame index and the estimate are empty."""
+    rows = []
+    for timestamp, yaw_rate in zip(series["t_abs"], series["yaw_rate"]):
+        rows.append({
+            "segment_id": segment_id,
+            "frame_index": "",
+            "timestamp_s": float(timestamp),
+            "yaw_rate_est": "",
+            "yaw_rate_gt": float(yaw_rate),
+        })
+    return write_yaw_csv(table_dir / f"{segment_id}_localizer_gt.csv", rows)
 
 
 def plot_series(segment_id: str, series: dict, plot_dir: Path) -> Path:

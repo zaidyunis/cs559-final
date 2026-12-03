@@ -1,6 +1,6 @@
 # cs559-final
 
-Local inspection of a few [commaai/comma5k](https://huggingface.co/datasets/commaai/comma5k) segments. The script downloads 3–5 one-minute drives and plots dataset ground-truth speed and yaw rate. It does not train a model, and it does not run KLT or VGGT.
+Local inspection of a few [commaai/comma5k](https://huggingface.co/datasets/commaai/comma5k) segments. One script plots dataset ground-truth speed and yaw rate. Another estimates scale-free yaw rate from the narrow road camera with KLT, RANSAC, and an essential matrix. Neither trains a model, and neither runs VGGT.
 
 ## Setup
 
@@ -41,3 +41,17 @@ Each plot has two traces from `localizer.safetensors`:
 - Yaw rate is the time derivative of course, `atan2(v_east, v_north)`, after rotating that velocity into the local east-north-up frame with the ECEF position in `states[:, :3]`. Samples slower than 1 m/s are left off the yaw trace because course is not defined when the car is stopped.
 
 The script also prints camera resolution, every localizer tensor key and shape, rlog message counts, and per-segment mean/median speed, mean yaw rate, and mean absolute yaw rate. Signed mean yaw rate can sit near zero when left and right turns cancel.
+
+Ground-truth yaw is written to `output/tables/<segment_id>_localizer_gt.csv` with the shared columns in `scripts/yaw_table.py`. The estimate column is empty.
+
+## Classical yaw rate
+
+`scripts/classical_yaw.py` tracks corners on `fcamera.hevc`, fits an essential matrix with RANSAC, and reads yaw rate from the rotation. It does not recover metric speed. Run it from the repository root after the same setup:
+
+```bash
+python scripts/classical_yaw.py
+```
+
+It uses the same pinned segments. The segment files do not contain a camera matrix. For the 1928×1208 narrow camera the script assumes the openpilot pinhole model: focal length 2648 px and principal point at the image center. The assumption is stated in the script docstring.
+
+Per-frame rows go to `output/tables/<segment_id>_classical_yaw.csv` (`segment_id`, `frame_index`, `timestamp_s`, `yaw_rate_est`, `yaw_rate_gt`). The script prints the mean absolute yaw-rate error for each segment and writes `output/plots/<segment_id>_classical_yaw.png`. A short numeric summary is `results/classical_yaw_summary.json`.
