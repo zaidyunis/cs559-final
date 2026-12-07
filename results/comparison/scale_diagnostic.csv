@@ -1,0 +1,6 @@
+segment_id,median_vggt_gt_ratio,n_ratio_frames,loo_scale,n_train_frames,corrected_speed_mae_vggt_own_m_s,uncorrected_speed_mae_vggt_own_m_s,n_vggt_own,corrected_speed_mae_paired_m_s,uncorrected_speed_mae_paired_m_s,n_paired,scale_fit
+0015e2f94f91f4ea43daf124f05fe861,0.598361,1193,0.570911,3547,1.0115,6.7960,1193,1.0115,6.7960,1193,"median of per-frame VGGT/GT ratios on the other 3 segments, pooled; corrected speed = VGGT speed / loo_scale"
+001774ef60cf6c43657cd317035fae58,0.585554,1186,0.578518,3554,0.6675,2.7172,1186,1.0826,4.4193,728,"median of per-frame VGGT/GT ratios on the other 3 segments, pooled; corrected speed = VGGT speed / loo_scale"
+001fe1e53f1d0bb6652b01e10fe33513,0.576725,1162,0.580699,3578,1.5120,4.3140,1162,1.5076,4.3212,1160,"median of per-frame VGGT/GT ratios on the other 3 segments, pooled; corrected speed = VGGT speed / loo_scale"
+002c388a95dba92f8a990e0cf5d259ea,0.558560,1199,0.590122,3541,1.9985,14.5207,1199,1.9985,14.5207,1199,"median of per-frame VGGT/GT ratios on the other 3 segments, pooled; corrected speed = VGGT speed / loo_scale"
+overall,0.580308,4740,,,1.2978,7.1210,4740,1.4346,7.8850,4280,median_vggt_gt_ratio pools all 4 segments and is not applied; corrected MAE pools each held-out segment after VGGT speed / that segment's loo_scale
