@@ -83,3 +83,19 @@ python scripts/vggt_ego.py
 `python scripts/vggt_ego.py --check` tests the yaw sign and the ground-plane scale on a synthetic road. It does not load VGGT.
 
 Per-frame rows go to `output/tables/<segment_id>_vggt.csv`. The columns are the shared ones in `scripts/yaw_table.py`: `segment_id`, `frame_index`, `timestamp_s`, `yaw_rate_est`, `yaw_rate_gt`, `speed_est`, `speed_gt`. Both estimate columns are filled. Classical yaw and classical speed stay in their own files, so the file name is how the methods are told apart. The script prints mean absolute yaw error in deg/s and mean absolute speed error in m/s, beside the classical numbers already in `results/`. Those classical spans are about 0.30 to 4.22 deg/s and 1.17 to 3.98 m/s. The VGGT numbers are whatever the Colab run prints. That run is committed as `results/vggt_summary.json`, `results/plots/<segment_id>_vggt.png`, and `results/vggt/<segment_id>_vggt.csv`. The classical per-frame tables for those segments are committed as `results/classical_yaw/<segment_id>_classical_yaw.csv` and `results/classical_speed/<segment_id>_classical_speed.csv`.
+
+## Comparison
+
+`scripts/compare.py` builds the classical vs VGGT table from those committed per-frame CSVs. It does not rerun either method and does not rewrite the CSVs.
+
+From the repository root, in the venv from the setup above (`numpy` and `matplotlib` are already in `requirements.txt`):
+
+```bash
+python scripts/compare.py
+```
+
+It reads `results/classical_yaw/`, `results/classical_speed/`, and `results/vggt/`, prints the tables, and writes:
+
+- `results/comparison/comparison.md` and `results/comparison/comparison.csv` — per segment and overall: yaw MAE in deg/s, speed MAE in m/s, and coverage (percent of frames with an estimate). One set of rows scores frames where both methods have an estimate. Another scores each method on all of its own frames. `not_turning` (yaw = 0) and `constant_speed_oracle` (each segment's mean ground-truth speed) use those same frames.
+- `results/comparison/scale_diagnostic.csv`, also under its own heading in the markdown. The leave-one-out speed scale is a diagnostic, not a headline result. The factor is the median of the per-frame VGGT/GT speed ratios on the other three segments, pooled. Corrected speed is VGGT speed divided by that factor. The VGGT CSVs stay as committed.
+- `results/comparison/<segment_id>_overlay.png` — ground truth, classical, and VGGT on shared yaw and speed axes. VGGT yaw is markers, because it is filled about every fifth frame.
