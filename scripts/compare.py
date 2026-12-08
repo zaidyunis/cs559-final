@@ -38,6 +38,15 @@ pooled (one median, not the median of three medians). Frames with ground-truth
 speed 0 are left out of the ratio. Corrected speed is VGGT speed divided by
 that factor. The committed VGGT CSVs are not rewritten.
 
+The height section rescales each method's committed ``speed_est`` by
+``h / 1.22``. Both methods assume a camera height of 1.22 m, and speed
+scales linearly with that height. The heights are 1.0, 1.1, 1.22, 1.3,
+1.4, 1.6, 1.8, 2.0, and 2.1 m. Speed MAE is on that method's own frames
+(an estimate is present and ground-truth speed is present), per segment
+and overall. The join stays on ``frame_index``. Rescaling is exact for
+VGGT. It is approximate for classical, because the classical road band
+is defined in meters. The committed CSVs are not rewritten.
+
 Run from the repository root, in the venv that has this repo's requirements:
 
     python scripts/compare.py
@@ -117,6 +126,40 @@ OVERALL_SCALE_FIT = (
     "corrected MAE pools each held-out segment after VGGT speed / that segment's loo_scale"
 )
 
+# openpilot HEIGHT_INIT, the height both committed speed estimates used.
+ASSUMED_HEIGHT_M = 1.22
+HEIGHTS_M = (1.0, 1.1, 1.22, 1.3, 1.4, 1.6, 1.8, 2.0, 2.1)
+HEIGHT_LABELS = ("1.0", "1.1", "1.22", "1.3", "1.4", "1.6", "1.8", "2.0", "2.1")
+
+HEIGHT_NOTE = (
+    "rescaling committed speed_est by h/1.22 is exact for VGGT and approximate for classical, "
+    "because its road band is defined in meters"
+)
+
+HEIGHT_COLUMNS = (
+    "segment_id",
+    "method",
+    "assumed_height_m",
+    "mae",
+    "unit",
+    "n_scored",
+    "note",
+)
+
+HEIGHT_TABLE_COLUMNS = (
+    "segment_id",
+    "method",
+    "assumed_height_m",
+    "mae",
+    "unit",
+    "n_scored",
+)
+
+OWN_SPEED_FRAMES = {
+    "classical": "classical_own_frames",
+    "vggt": "vggt_own_frames",
+}
+
 HEADLINE_PREAMBLE = """\
 # Classical vs VGGT
 
@@ -148,6 +191,19 @@ Not a headline result. The committed VGGT CSVs are not rewritten with scaled spe
 `median_vggt_gt_ratio` is the median of per-frame VGGT speed / ground-truth speed where both are present and ground-truth speed is not 0.
 
 `loo_scale` is one scale factor fit on the other three segments: the median of their per-frame VGGT/GT ratios pooled together, not the median of the three segment medians. Corrected speed on the held-out segment is VGGT speed divided by `loo_scale`. The `overall` corrected MAE pools those four held-out segments. The `overall` median ratio pools all four segments and is not the factor that was applied.
+
+"""
+
+HEIGHT_PREAMBLE = """\
+## Camera-height sensitivity
+
+Both methods assume a camera height of 1.22 m, and speed scales linearly with that height. This table only rescales each method's committed `speed_est` by `h / 1.22`. It does not rerun classical or VGGT, and it does not rewrite the per-frame CSVs. The heights are 1.0, 1.1, 1.22, 1.3, 1.4, 1.6, 1.8, 2.0, and 2.1 m.
+
+Speed MAE is in m/s. Each method is scored on its own frames: the estimate is present and ground-truth speed is present (`classical_own_frames` for classical, `vggt_own_frames` for VGGT). The join is still `frame_index`. `overall` pools those scored frames. It is not the mean of the four segment MAEs. The 1.22 m row is the committed speed, so its MAE matches the headline speed MAE for that method. `n_scored` does not change with height.
+
+Rescaling is exact for VGGT and approximate for classical, because its road band is defined in meters. Classical keeps tracks 6 m to 20 m ahead, so a different height would change which pixels fall in that band. VGGT's metric scale is the assumed height divided by the plane distance, so multiplying the committed speed by `h / 1.22` is the speed that height would have produced.
+
+`results/comparison/height_sensitivity.csv` is this table, with that exact-vs-approximate note on every row. `results/comparison/height_sensitivity.png` plots overall speed MAE against assumed height, one line per method, with 1.22 m marked.
 
 """
 
@@ -497,6 +553,79 @@ def diagnostic_rows(segments: list[Segment]) -> list[dict[str, str]]:
     return rows
 
 
+def fmt_height(value: float) -> str:
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    if "." not in text:
+        return f"{text}.0"
+    return text
+
+
+def height_sensitivity_rows(segments: list[Segment]) -> list[dict[str, str]]:
+    """Speed MAE after multiplying committed speed_est by h / 1.22.
+
+    Each method is scored on its own frames. The overall row pools those
+    frames. It is not the mean of the segment MAEs.
+    """
+    labels = tuple(fmt_height(height) for height in HEIGHTS_M)
+    if labels != HEIGHT_LABELS:
+        raise SystemExit(f"height labels {labels} do not match {HEIGHT_LABELS}")
+    rows: list[dict[str, str]] = []
+    groups: list[tuple[str, list[Segment]]] = [(segment.segment_id, [segment]) for segment in segments]
+    groups.append(("overall", segments))
+    for segment_id, group in groups:
+        for method, frame_set in OWN_SPEED_FRAMES.items():
+            for height in HEIGHTS_M:
+                scale = height / ASSUMED_HEIGHT_M
+                errors = [
+                    absolute_errors(
+                        speed_prediction(segment, method) * scale,
+                        segment.speed_gt,
+                        speed_masks(segment)[frame_set],
+                    )
+                    for segment in group
+                ]
+                mae, n_scored = mean_absolute(errors)
+                rows.append({
+                    "segment_id": segment_id,
+                    "method": method,
+                    "assumed_height_m": fmt_height(height),
+                    "mae": fmt_mae(mae),
+                    "unit": "m/s",
+                    "n_scored": str(n_scored),
+                    "note": HEIGHT_NOTE,
+                })
+    return rows
+
+
+def check_height_matches_headline(
+    segments: list[Segment],
+    headline_raw: dict,
+    height_rows: list[dict[str, str]],
+) -> None:
+    """The 1.22 m row is unscaled speed_est, so it must match the headline MAE."""
+    target = fmt_height(ASSUMED_HEIGHT_M)
+    seen: set[tuple[str, str]] = set()
+    for row in height_rows:
+        if row["assumed_height_m"] != target:
+            continue
+        key = (row["segment_id"], row["method"])
+        seen.add(key)
+        frame_set = OWN_SPEED_FRAMES[row["method"]]
+        mae, n_scored = headline_raw[(row["segment_id"], "speed", frame_set, row["method"])]
+        if fmt_mae(mae) != row["mae"] or str(n_scored) != row["n_scored"]:
+            raise SystemExit(
+                f"height sensitivity at 1.22 m does not match the headline speed MAE "
+                f"for {row['segment_id']} {row['method']}"
+            )
+    expected = {
+        (segment_id, method)
+        for segment_id in [segment.segment_id for segment in segments] + ["overall"]
+        for method in OWN_SPEED_FRAMES
+    }
+    if seen != expected:
+        raise SystemExit(f"height sensitivity is missing 1.22 m rows: {sorted(expected - seen)}")
+
+
 def check_diagnostic_matches_headline(headline_raw: dict, diagnostic: list[dict[str, str]]) -> None:
     """Uncorrected diagnostic MAE must be the headline VGGT speed MAE."""
     for row in diagnostic:
@@ -527,15 +656,74 @@ def write_csv(path: Path, rows: list[dict[str, str]], columns: tuple[str, ...]) 
         writer.writerows(rows)
 
 
-def comparison_markdown(headline: list[dict[str, str]], diagnostic: list[dict[str, str]]) -> str:
+def comparison_markdown(
+    headline: list[dict[str, str]],
+    diagnostic: list[dict[str, str]],
+    height_rows: list[dict[str, str]],
+) -> str:
     return (
         HEADLINE_PREAMBLE
         + markdown_table(headline, HEADLINE_COLUMNS)
         + "\n\n"
         + DIAGNOSTIC_PREAMBLE
         + markdown_table(diagnostic, DIAGNOSTIC_COLUMNS)
+        + "\n\n"
+        + HEIGHT_PREAMBLE
+        + markdown_table(height_rows, HEIGHT_TABLE_COLUMNS)
         + "\n"
     )
+
+
+def plot_height_sensitivity(rows: list[dict[str, str]], path: Path) -> None:
+    """Overall speed MAE against assumed height. One line per method, 1.22 m marked."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    colors = {"classical": "#1f4e79", "vggt": "#2a9d8f"}
+    labels = {"classical": "classical", "vggt": "VGGT"}
+    figure, axis = plt.subplots(figsize=(9.2, 5.2), constrained_layout=True)
+    for method in OWN_SPEED_FRAMES:
+        series = [row for row in rows if row["segment_id"] == "overall" and row["method"] == method]
+        heights = [float(row["assumed_height_m"]) for row in series]
+        maes = [float(row["mae"]) for row in series]
+        axis.plot(
+            heights,
+            maes,
+            color=colors[method],
+            linewidth=1.5,
+            marker="o",
+            markersize=5,
+            label=labels[method],
+            zorder=2,
+        )
+        marked = [(height, mae) for height, mae in zip(heights, maes) if abs(height - ASSUMED_HEIGHT_M) < 1e-9]
+        if marked:
+            axis.scatter(
+                [height for height, _mae in marked],
+                [mae for _height, mae in marked],
+                s=78,
+                marker="D",
+                color=colors[method],
+                edgecolors="white",
+                linewidths=0.7,
+                zorder=4,
+            )
+    axis.axvline(ASSUMED_HEIGHT_M, color="0.35", linestyle="--", linewidth=0.9, zorder=1, label="1.22 m")
+    axis.set_xticks(list(HEIGHTS_M))
+    axis.set_xticklabels(list(HEIGHT_LABELS))
+    axis.set_xlabel(
+        "assumed camera height (m)\n"
+        "rescaling is exact for VGGT and approximate for classical, because its road band is defined in meters"
+    )
+    axis.set_ylabel("speed MAE (m/s)")
+    axis.set_title("Overall speed MAE vs assumed camera height")
+    axis.grid(True, alpha=0.3)
+    axis.legend(loc="best")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(path, dpi=120)
+    plt.close(figure)
 
 
 def plot_overlay(segment: Segment, path: Path) -> None:
@@ -590,15 +778,21 @@ def main() -> int:
     headline, headline_raw = headline_rows(segments)
     diagnostic = diagnostic_rows(segments)
     check_diagnostic_matches_headline(headline_raw, diagnostic)
+    height_rows = height_sensitivity_rows(segments)
+    check_height_matches_headline(segments, headline_raw, height_rows)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path = out_dir / "comparison.csv"
     diagnostic_path = out_dir / "scale_diagnostic.csv"
     markdown_path = out_dir / "comparison.md"
+    height_path = out_dir / "height_sensitivity.csv"
+    height_plot_path = out_dir / "height_sensitivity.png"
     write_csv(csv_path, headline, HEADLINE_COLUMNS)
     write_csv(diagnostic_path, diagnostic, DIAGNOSTIC_COLUMNS)
-    markdown = comparison_markdown(headline, diagnostic)
+    write_csv(height_path, height_rows, HEIGHT_COLUMNS)
+    markdown = comparison_markdown(headline, diagnostic, height_rows)
     markdown_path.write_text(markdown)
+    plot_height_sensitivity(height_rows, height_plot_path)
 
     plot_paths = []
     for segment in segments:
@@ -613,6 +807,8 @@ def main() -> int:
     print(f"wrote {markdown_path}")
     print(f"wrote {csv_path}")
     print(f"wrote {diagnostic_path}")
+    print(f"wrote {height_path}")
+    print(f"wrote {height_plot_path}")
     for plot_path in plot_paths:
         print(f"wrote {plot_path}")
     return 0
