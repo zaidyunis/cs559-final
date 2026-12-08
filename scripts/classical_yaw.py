@@ -380,6 +380,17 @@ def sample_yaw_gt(frame_t: np.ndarray, gt_t: np.ndarray, gt_yaw: np.ndarray) -> 
     return sampled
 
 
+def lucas_kanade_params() -> dict:
+    """Pyramidal Lucas-Kanade settings for the yaw and speed trackers."""
+    import cv2
+
+    return dict(
+        winSize=(21, 21),
+        maxLevel=3,
+        criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
+    )
+
+
 def estimate_yaw_rates(video: Path, frame_t: np.ndarray, intrinsics: dict, rpy: np.ndarray) -> np.ndarray:
     import cv2
 
@@ -389,11 +400,7 @@ def estimate_yaw_rates(video: Path, frame_t: np.ndarray, intrinsics: dict, rpy: 
     n_frames = frame_t.shape[0]
     window_rate = np.full(n_frames, np.nan)
     mask = feature_mask(height, width)
-    lk = dict(
-        winSize=(21, 21),
-        maxLevel=3,
-        criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
-    )
+    lk = lucas_kanade_params()
     buffered: deque[np.ndarray] = deque(maxlen=BASELINE_FRAMES + 1)
     decoded = 0
     for image in iter_gray_frames(video, width, height):
@@ -429,35 +436,78 @@ def feature_mask(height: int, width: int) -> np.ndarray:
 
 
 def yaw_from_pair(img0: np.ndarray, img1: np.ndarray, k: np.ndarray, dt: float, rpy: np.ndarray, mask: np.ndarray, lk: dict) -> float | None:
+    return yaw_pair_tracks(img0, img1, k, dt, rpy, mask, lk)["yaw"]
+
+
+def yaw_pair_tracks(img0: np.ndarray, img1: np.ndarray, k: np.ndarray, dt: float, rpy: np.ndarray, mask: np.ndarray, lk: dict) -> dict:
+    """Same KLT and RANSAC steps as the yaw estimate, plus the tracks.
+
+    ``yaw`` is what ``yaw_from_pair`` returns. ``corners`` and ``forward``
+    are Nx2. ``fb_ok`` is the forward-backward mask. ``inlier`` is true for
+    those tracks that ``findEssentialMat`` kept; it is copied before
+    ``recoverPose``, which rewrites the mask it is given. OpenCV calls stay
+    in the same order, with the same arguments, as the yaw estimate.
+    """
     import cv2
 
+    result = {
+        "yaw": None,
+        "corners": None,
+        "forward": None,
+        "fb_ok": None,
+        "forward_ok": None,
+        "inlier": None,
+        "n_detected": 0,
+        "n_tracks": 0,
+        "n_inliers": 0,
+        "n_pose_inliers": 0,
+    }
     if not (0.02 <= dt <= 1.0):
-        return None
+        return result
     corners = cv2.goodFeaturesToTrack(
         img0, mask=mask, maxCorners=700, qualityLevel=0.01, minDistance=8, blockSize=7,
     )
     if corners is None or len(corners) < MIN_TRACKS:
-        return None
+        if corners is not None:
+            result["corners"] = corners.reshape(-1, 2).copy()
+            result["n_detected"] = int(len(corners))
+        return result
     forward, status, _err = cv2.calcOpticalFlowPyrLK(img0, img1, corners, None, **lk)
     backward, status_back, _err_back = cv2.calcOpticalFlowPyrLK(img1, img0, forward, None, **lk)
     mismatch = np.linalg.norm(backward - corners, axis=2).reshape(-1)
-    ok = (status.reshape(-1) == 1) & (status_back.reshape(-1) == 1) & np.isfinite(mismatch) & (mismatch < FORWARD_BACKWARD_PX)
-    pts0 = corners[ok].reshape(-1, 2)
-    pts1 = forward[ok].reshape(-1, 2)
+    fb_ok = (status.reshape(-1) == 1) & (status_back.reshape(-1) == 1) & np.isfinite(mismatch) & (mismatch < FORWARD_BACKWARD_PX)
+    pts0 = corners[fb_ok].reshape(-1, 2)
+    pts1 = forward[fb_ok].reshape(-1, 2)
+    result.update({
+        "corners": corners.reshape(-1, 2).copy(),
+        "forward": forward.reshape(-1, 2).copy(),
+        "fb_ok": fb_ok.copy(),
+        "forward_ok": (status.reshape(-1) == 1).copy(),
+        "inlier": np.zeros(fb_ok.shape[0], dtype=bool),
+        "n_detected": int(len(corners)),
+        "n_tracks": int(fb_ok.sum()),
+    })
     if pts0.shape[0] < MIN_TRACKS:
-        return None
+        return result
     essential, inliers = cv2.findEssentialMat(
         pts0, pts1, k, method=cv2.RANSAC, prob=0.999, threshold=RANSAC_THRESHOLD_PX,
     )
     if essential is None or essential.shape[0] < 3:
-        return None
+        return result
+    if inliers is not None:
+        ransac = np.asarray(inliers).reshape(-1) > 0
+        if ransac.shape[0] == pts0.shape[0]:
+            result["inlier"][np.flatnonzero(fb_ok)] = ransac
+            result["n_inliers"] = int(ransac.sum())
     _count, rotation, _translation, _pose_mask = cv2.recoverPose(essential[:3], pts0, pts1, k, mask=inliers)
+    result["n_pose_inliers"] = int(_count)
     if int(_count) < MIN_INLIERS:
-        return None
+        return result
     yaw = yaw_rate_from_rotation(rotation, dt, rpy)
     if yaw is None or abs(yaw) > MAX_YAW_RATE_RAD_S:
-        return None
-    return yaw
+        return result
+    result["yaw"] = float(yaw)
+    return result
 
 
 def rot_from_euler(rpy: np.ndarray) -> np.ndarray:

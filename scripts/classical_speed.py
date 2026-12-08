@@ -111,6 +111,7 @@ from classical_yaw import (
     download_needed,
     feature_mask,
     iter_gray_frames,
+    lucas_kanade_params,
     median_smooth,
     rot_from_euler,
     sample_yaw_gt as sample_at_frames,
@@ -318,11 +319,7 @@ def estimate_speeds(video: Path, frame_t: np.ndarray, intrinsics: dict, rpy: np.
         f"  road mask {int((road > 0).sum())} px, vanishing point ({vp[0]:.0f}, {vp[1]:.0f}), "
         f"band {MIN_FORWARD_M:.0f}-{MAX_FORWARD_M:.0f} m, consecutive frames"
     )
-    lk = dict(
-        winSize=(21, 21),
-        maxLevel=3,
-        criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
-    )
+    lk = lucas_kanade_params()
     stats = {"ground_tracks": []}
     previous = None
     previous_index = None
@@ -418,6 +415,15 @@ def road_points(img: np.ndarray, road: np.ndarray) -> np.ndarray | None:
     bright structure that actually moves with the ground, and at highway
     speed it is what carries the scale.
     """
+    points, _kinds = road_points_labeled(img, road)
+    return points
+
+
+def road_points_labeled(img: np.ndarray, road: np.ndarray) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """``road_points`` plus a kind per point: 0 corner, 1 lane paint.
+
+    Corners come first, then the bright pixels, same as ``road_points``.
+    """
     import cv2
 
     corners = cv2.goodFeaturesToTrack(
@@ -432,13 +438,16 @@ def road_points(img: np.ndarray, road: np.ndarray) -> np.ndarray | None:
             step = max(1, int(xs.size // 350))
             bright = np.stack([xs[::step], ys[::step]], axis=1).astype(np.float32).reshape(-1, 1, 2)
     parts = []
+    kinds = []
     if corners is not None and len(corners):
         parts.append(corners.astype(np.float32))
+        kinds.append(np.zeros(len(corners), dtype=np.int8))
     if bright is not None and len(bright):
         parts.append(bright)
+        kinds.append(np.ones(len(bright), dtype=np.int8))
     if not parts:
-        return None
-    return np.concatenate(parts, axis=0)
+        return None, None
+    return np.concatenate(parts, axis=0), np.concatenate(kinds, axis=0)
 
 
 def yaw_angle(img0: np.ndarray, img1: np.ndarray, k: np.ndarray, mask: np.ndarray, lk: dict, dt: float, rpy: np.ndarray) -> float:
@@ -464,12 +473,65 @@ def speed_from_pair(
     lk: dict,
 ) -> tuple[float | None, int]:
     """Flow-weighted median forward speed of expansion-aligned road tracks."""
-    points = road_points(img0, road)
+    detail = speed_pair_tracks(img0, img1, road, k, rpy, dt, vp, psi, lk)
+    return detail["speed"], detail["used"]
+
+
+def speed_pair_tracks(
+    img0: np.ndarray,
+    img1: np.ndarray,
+    road: np.ndarray,
+    k: np.ndarray,
+    rpy: np.ndarray,
+    dt: float,
+    vp: np.ndarray,
+    psi: float,
+    lk: dict,
+) -> dict:
+    """Same road tracks ``speed_from_pair`` scores, with the kept mask.
+
+    ``speed`` and ``used`` match that function. ``kinds`` is 0 for a corner
+    and 1 for lane paint. ``tracked`` passed the forward-backward and max-flow
+    checks. ``kept`` is the subset that enters the weighted median.
+    """
+    empty = {
+        "speed": None,
+        "used": 0,
+        "points": None,
+        "kinds": None,
+        "forward": None,
+        "tracked": None,
+        "kept": None,
+    }
+    points, kinds = road_points_labeled(img0, road)
     if points is None or len(points) < MIN_ALIGNED_TRACKS:
-        return None, 0
-    pts0, pts1 = track_points(img0, img1, points, lk)
-    if pts0 is None or pts0.shape[0] < MIN_ALIGNED_TRACKS:
-        return None, 0
+        if points is not None:
+            n = int(len(points))
+            empty["points"] = points.reshape(-1, 2).copy()
+            empty["kinds"] = kinds.copy()
+            empty["forward"] = np.full((n, 2), np.nan)
+            empty["tracked"] = np.zeros(n, dtype=bool)
+            empty["kept"] = np.zeros(n, dtype=bool)
+        return empty
+    tracked, flow_pts = track_points_mask(img0, img1, points, lk)
+    n = int(kinds.shape[0])
+    forward = np.full((n, 2), np.nan)
+    if int(tracked.sum()) > 0:
+        forward[tracked] = flow_pts[tracked].reshape(-1, 2)
+    kept = np.zeros(n, dtype=bool)
+    detail = {
+        "speed": None,
+        "used": 0,
+        "points": points.reshape(-1, 2).copy(),
+        "kinds": kinds.copy(),
+        "forward": forward,
+        "tracked": tracked.copy(),
+        "kept": kept,
+    }
+    if int(tracked.sum()) < MIN_ALIGNED_TRACKS:
+        return detail
+    pts0 = points[tracked].reshape(-1, 2)
+    pts1 = flow_pts[tracked].reshape(-1, 2)
     flow = pts1 - pts0
     magnitude = np.linalg.norm(flow, axis=1)
     away = pts0 - vp.reshape(1, 2)
@@ -479,25 +541,28 @@ def speed_from_pair(
     # Undo the yaw about the calib down-axis. psi is the right-turn angle.
     cosine, sine = np.cos(psi), np.sin(psi)
     ahead = ground0[:, 0] - (cosine * ground1[:, 0] - sine * ground1[:, 1])
-    forward = ahead / dt
+    forward_m = ahead / dt
     ok = (
-        np.isfinite(forward)
+        np.isfinite(forward_m)
         & np.isfinite(ground0).all(axis=1)
         & (ground0[:, 0] >= MIN_FORWARD_M)
         & (ground0[:, 0] <= MAX_FORWARD_M)
         & (np.abs(ground0[:, 1]) <= MAX_LATERAL_M)
         & (align >= ALIGN_MIN_COSINE)
         & (magnitude >= MIN_FLOW_PX)
-        & (forward > 0.0)
-        & (forward < MAX_SPEED_MPS)
+        & (forward_m > 0.0)
+        & (forward_m < MAX_SPEED_MPS)
     )
     used = int(ok.sum())
+    detail["used"] = used
     if used < MIN_ALIGNED_TRACKS:
-        return None, used
-    speed = weighted_median(forward[ok], magnitude[ok])
+        return detail
+    speed = weighted_median(forward_m[ok], magnitude[ok])
     if not np.isfinite(speed) or speed > MAX_SPEED_MPS or speed < 0.0:
-        return None, used
-    return float(speed), used
+        return detail
+    detail["kept"][np.flatnonzero(tracked)[ok]] = True
+    detail["speed"] = float(speed)
+    return detail
 
 
 def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
@@ -509,6 +574,14 @@ def weighted_median(values: np.ndarray, weights: np.ndarray) -> float:
 
 
 def track_points(img0: np.ndarray, img1: np.ndarray, points: np.ndarray, lk: dict) -> tuple[np.ndarray | None, np.ndarray | None]:
+    ok, forward = track_points_mask(img0, img1, points, lk)
+    if int(ok.sum()) == 0:
+        return None, None
+    return points[ok].reshape(-1, 2), forward[ok].reshape(-1, 2)
+
+
+def track_points_mask(img0: np.ndarray, img1: np.ndarray, points: np.ndarray, lk: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Forward-backward mask from ``track_points``, and the forward points."""
     import cv2
 
     forward, status, _err = cv2.calcOpticalFlowPyrLK(img0, img1, points, None, **lk)
@@ -523,9 +596,7 @@ def track_points(img0: np.ndarray, img1: np.ndarray, points: np.ndarray, lk: dic
         & np.isfinite(flow)
         & (flow < MAX_FLOW_PX)
     )
-    if int(ok.sum()) == 0:
-        return None, None
-    return points[ok].reshape(-1, 2), forward[ok].reshape(-1, 2)
+    return ok, forward
 
 
 def camera_translations(point_motion: np.ndarray, rotation: np.ndarray, rpy: np.ndarray) -> np.ndarray:

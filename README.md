@@ -101,3 +101,17 @@ It reads `results/classical_yaw/`, `results/classical_speed/`, and `results/vggt
 - `results/comparison/<segment_id>_overlay.png` — ground truth, classical, and VGGT on shared yaw and speed axes. VGGT yaw is markers, because it is filled about every fifth frame.
 
 `python scripts/compare.py` also writes a camera-height check from those same CSVs. It rescales each method's committed `speed_est` by `h / 1.22` for heights 1.0, 1.1, 1.22, 1.3, 1.4, 1.6, 1.8, 2.0, and 2.1 m, and reports speed MAE on that method's own frames in `results/comparison/height_sensitivity.csv`, `results/comparison/comparison.md`, and `results/comparison/height_sensitivity.png`. Rescaling is exact for VGGT and approximate for classical, because the classical road band is defined in meters.
+
+## Frame figures
+
+`scripts/visualize_frames.py` draws the tracks behind a few classical frames for the report and the slides. It does not recompute the published estimates. The caption reads ground truth, the classical estimate, and the VGGT estimate from the committed CSVs in `results/classical_yaw/`, `results/classical_speed/`, and `results/vggt/`. Yaw in those files is rad/s and is shown in deg/s. Speed is m/s. A frame with no VGGT value leaves that part of the caption blank.
+
+Yaw arrows are the same KLT tracks `classical_yaw.py` feeds to RANSAC: green inliers, red outliers, gray tracks dropped by the forward-backward check. The sky and hood mask is shaded. The CSV frame is the center of the four-frame window, so frame 901 is drawn from frame 899 to frame 903. Speed arrows are the road tracks `classical_speed.py` keeps or rejects, on the 6–20 m band, with the vanishing point marked. Corners and lane paint use different markers. That flow is one frame long.
+
+From the repository root, with ffmpeg and the venv from the setup above:
+
+```bash
+python scripts/visualize_frames.py
+```
+
+The narrow-camera video is downloaded the same way as the classical scripts, into `data/comma5k/`, and is not committed. The script prints the track and inlier counts. PNGs are written to `results/figures/`: one image per frame, plus `yaw_success_vs_failure.png` and `speed_success_vs_failure.png`. The yaw composite is the success frame next to frame 607, where the forward-backward check drops most of the tracks. Frame 176, the larger numeric miss, is saved on its own.
